@@ -4,7 +4,7 @@ For officers. No code needed. It works on a phone, a tablet or a computer.
 
 ## Sign in
 
-Open the website, scroll to the bottom and choose **Officer sign in**. First time? Open the invite link an administrator sent you and choose a password. The link works once and lasts 7 days.
+Open https://coco08161.github.io/key-club-scrapbook/, scroll to the bottom and choose **Officer sign in**. First time? Open the invite link an administrator sent you and choose a password. The link works once and lasts 7 days.
 
 Forgot your password? Ask an administrator to open **Team** and press **New password link** next to your name.
 

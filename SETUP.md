@@ -1,6 +1,6 @@
 # Setup
 
-**Where this copy stands (December 27, 2026):** steps 1 to 5 are done. The database is running, the administrators exist and `js/config.js` is filled in. **Start at step 6.** Steps 1 to 5 stay here in case the club ever needs to set it up again.
+**Where this copy stands (December 27, 2026):** steps 1 to 6 are done. The website is online at https://coco08161.github.io/key-club-scrapbook/ and the editor is at https://coco08161.github.io/key-club-scrapbook/admin.html. **Start at step 7.** Steps 1 to 6 stay here in case the club ever needs to set it up again.
 
 You do this once. You need a computer and an email address the club will keep, because officers change every year. A shared club address is best.
 

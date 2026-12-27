@@ -2,6 +2,9 @@
 
 The website of the Barbara Goleman Sr. High School Key Club. It looks like a paper scrapbook, and officers edit it in the browser with no code.
 
+- **Website:** https://coco08161.github.io/key-club-scrapbook/
+- **Editor:** https://coco08161.github.io/key-club-scrapbook/admin.html
+
 - **First time setting it up?** Read `SETUP.md`.
 - **Editing the website?** Read `EDITOR-GUIDE.md`.
 - **Changing colors, fonts or layout?** Read `DESIGN.md`.
