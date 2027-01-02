@@ -35,10 +35,17 @@
 
   /* ---------- Photos: shrink on this device, then upload. Redrawing also strips hidden data such as GPS location. ---------- */
   var bucket = function () { return db.storage.from("photos"); };
+  async function picture(file) {            // gives [picture, width, height]
+    try { var b = await createImageBitmap(file); return [b, b.width, b.height]; } catch (e) { /* try the second way below, which can also open iPhone HEIC photos in Safari */ }
+    var url = URL.createObjectURL(file), img = new Image(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    try { img.src = url; await img.decode(); } catch (e) { /* explained below */ }
+    if (img.naturalWidth) return [img, img.naturalWidth, img.naturalHeight];
+    if (/\.hei[cf]$/i.test(file.name) || /hei[cf]/i.test(file.type)) throw new Error("We could not read “" + file.name + "”. It is an iPhone HEIC photo, and this browser cannot open those. Upload it from the iPhone itself, or save it as a JPG first.");
+    throw new Error("We could not read “" + file.name + "”. Save it as a JPG or PNG and try again.");
+  }
   async function upload(file) {
-    var bmp; try { bmp = await createImageBitmap(file); } catch (e) { throw new Error("We could not read “" + file.name + "”. Save it as a JPG or PNG and try again."); }
-    var k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
-    var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+    var p = await picture(file), k = Math.min(1, 1600 / Math.max(p[1], p[2])), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(p[1] * k)); c.height = Math.max(1, Math.round(p[2] * k));
+    var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(p[0], 0, 0, c.width, c.height); if (p[0].close) p[0].close();
     var make = function (type, q) { return new Promise(function (ok) { c.toBlob(ok, type, q); }); };
     var blob = await make("image/webp", .82); if (!blob || blob.type !== "image/webp") blob = await make("image/jpeg", .85);
     var name = KC.iso(new Date()) + "-" + crypto.randomUUID() + (blob.type === "image/webp" ? ".webp" : ".jpg");
@@ -59,15 +66,27 @@
       library().then(function (l) { fill(mine, l.length ? l.map(function (p, i) { return tile(p.src, i); }) : h("p", {}, "Nothing uploaded yet.")); }).catch(function (e) { fill(mine, h("p", {}, say(e))); });
     });
   }
-  function adder(many, got, state) {        // the "add photos" area
-    var input = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", multiple: many, class: "sr", tabindex: "-1", "aria-hidden": "true" }), note = h("span", { class: "hint", role: "status" });
+  // Every picture can be picked. Apple devices open HEIC photos themselves; elsewhere we let people pick one so we can explain the problem.
+  var KINDS = "image/*" + (/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "" : ",.heic,.heif");
+  function adder(many, got, state, room) {  // the "add photos" area. room() says how many more photos fit
+    var input = h("input", { type: "file", accept: KINDS, multiple: many, class: "sr", tabindex: "-1", "aria-hidden": "true" }), note = h("span", { class: "hint", role: "status" }), full = h("span", { class: "hint full", hidden: true });
+    var tell = function (el, text, bad) { el.textContent = text; el.className = bad ? "err" : "hint"; };
     async function take(files) {
-      files = [].slice.call(files, 0, many ? 40 : 1); state.busy++;
-      for (var i = 0; i < files.length; i++) { note.textContent = "Uploading " + (i + 1) + " of " + files.length + "…"; try { got(await upload(files[i])); } catch (e) { toast(say(e), true); } }
-      state.busy--; note.textContent = ""; input.value = "";
+      files = [].slice.call(files); if (!files.length) return;
+      var fits = !many ? 1 : room ? room() : 40, wrong = [], added = 0;
+      if (many && files.length > fits) wrong.push(fits ? "Only the first " + fits + " of your " + files.length + " photos fit." : "This spot is full. Press ✕ on a photo to make room.");
+      files = files.slice(0, fits); state.busy++;
+      for (var i = 0; i < files.length; i++) { tell(note, "Uploading " + (i + 1) + " of " + files.length + "…"); try { got(await upload(files[i])); added++; } catch (e) { console.error(e); var m = say(e); if (wrong.indexOf(m) < 0) wrong.push(m); } }
+      state.busy--; input.value = ""; wrong = wrong.join(" "); tell(note, wrong, !!wrong); if (wrong) toast(wrong, true);
+      if (added && state.after) { await state.after(); var now = document.querySelector(".drop [role=status]"); if (now) tell(now, wrong, !!wrong); }
     }
     input.addEventListener("change", function () { take(input.files); });
-    var box = h("div", { class: "drop" }, btn(many ? "Upload photos" : "Upload a photo", function () { input.click(); }, "small"), btn("Choose one already here", async function () { var s = await choose(); if (s) got(s); }, "small plain"), h("span", { class: "hint wide-only" }, "or drop files here"), note, input);
+    var up = btn(many ? "Upload photos" : "Upload a photo", function () { input.click(); }, "small"), pick = btn("Choose one already here", async function () { var s = await choose(); if (s) got(s); }, "small plain"), or = h("span", { class: "hint wide-only" }, "or drop files here");
+    var box = h("div", { class: "drop" }, up, pick, or, full, note, input);
+    box.used = function (n, max) {          // keeps the area honest about what fits
+      if (!many) { up.textContent = n ? "Upload a different photo" : "Upload a photo"; return; }
+      up.hidden = pick.hidden = or.hidden = n >= max; full.hidden = n < max; full.textContent = "All " + max + " places are used. To add your own photo, press ✕ on one of these first.";
+    };
     ["dragover", "dragleave", "drop"].forEach(function (t) { box.addEventListener(t, function (e) { e.preventDefault(); box.classList.toggle("over", t === "dragover"); if (t === "drop") take(e.dataTransfer.files); }); });
     return box;
   }
@@ -88,16 +107,16 @@
       return { f: f, el: h("div", { class: "field tick" }, input, h("div", {}, label, hint, err)), get: function () { return input.checked; }, err: err, focus: input };
     }
     if (type === "photos" || type === "image") {
-      var many = type === "photos", list = h("ol", { class: "photos" }), start = many ? (value || []) : value ? [{ src: value }] : [], addBox;
-      var full = function () { if (addBox) addBox.hidden = list.children.length >= (many ? f.max : 1); };
+      var many = type === "photos", multi = many && f.max > 1, list = h("ol", { class: "photos" }), start = many ? (value || []) : value ? [{ src: value }] : [], addBox;
+      var full = function () { if (addBox) addBox.used(list.children.length, f.max); };
       var put = function (p) {
-        if (many && list.children.length >= f.max) { toast("This spot holds up to " + f.max + " photos.", true); return; } if (!many) list.replaceChildren();
+        if (multi && list.children.length >= f.max) { toast("This spot holds up to " + f.max + " photos.", true); return; } if (!multi) list.replaceChildren();
         var cap = many && h("input", { type: "text", maxlength: 120, "aria-label": "Caption", placeholder: "Caption" }), alt = many && h("input", { type: "text", maxlength: 200, "aria-label": "What the photo shows", placeholder: "What the photo shows (for people who cannot see it)" });
         if (many) { cap.value = p.caption || ""; alt.value = p.alt || ""; }
         var li = h("li", {}, h("img", { src: KC.src(p.src) || KC.art("st-camera.webp"), alt: "" }), h("div", {}, cap, alt)); li.get = function () { return many ? { src: p.src, caption: cap.value.trim(), alt: alt.value.trim() } : p.src; };
         li.append(mover(li, full)); list.append(li); full();
       };
-      start.forEach(put); addBox = adder(many && f.max > 1, function (src) { put({ src: src }); }, state); full();
+      start.forEach(put); addBox = adder(multi, function (src) { put({ src: src }); }, state, function () { return f.max - list.children.length; }); full();
       return { f: f, el: h("fieldset", { class: "field" }, h("legend", {}, f.label), hint, list, addBox, err), get: function () { var v = [].map.call(list.children, function (li) { return li.get(); }); return many ? v : v[0] || ""; }, err: err, focus: list };
     }
     if (type === "rows") {
@@ -247,10 +266,10 @@
   };
 
   screens.photos = async function () {
-    var got = await Promise.all([library()].concat(["site_content", "events", "officers", "pages"].map(async function (t) { return JSON.stringify(must(await db.from(t).select("*").limit(1000))); }))), files = got[0], text = got.slice(1).join(""), size = 0, state = { busy: 0 };
+    var got = await Promise.all([library()].concat(["site_content", "events", "officers", "pages"].map(async function (t) { return JSON.stringify(must(await db.from(t).select("*").limit(1000))); }))), files = got[0], text = got.slice(1).join(""), size = 0, state = { busy: 0, after: function () { if (location.hash === "#photos") { here = ""; return route(); } } };
     files.forEach(function (f) { size += f.size; f.used = text.indexOf(f.name) >= 0; });
     put(title("Photos"), h("p", {}, files.length + (files.length === 1 ? " photo, " : " photos, ") + (size / 1048576).toFixed(1) + " MB. The free Supabase plan holds about 1,000 MB."), h("p", { class: "tip" }, "Only post photos you have permission to share. Your school may need a signed media release for each student."),
-      adder(true, function () { clearTimeout(state.t); state.t = setTimeout(screens.photos, 600); }, state),
+      adder(true, function () {}, state), h("p", { class: "hint" }, "To put one of these photos on a page, open that page in the menu (Cover, Events, Officers) and press “Choose one already here”."),
       h("ul", { class: "lib" }, files.map(function (f) { return h("li", {}, h("img", { src: f.src, alt: "", loading: "lazy" }), f.used ? h("span", {}, "On the website") : btn("Delete", async function (e) { var b = e.currentTarget; if (!await ask("Delete this photo?", "It is not used on any page. A deleted photo cannot come back.", [["Delete photo", true, "alt"]])) return; busy(b, async function () { if (!must(await bucket().remove([f.name])).length) throw new Error("The photo was not deleted."); toast("Photo deleted."); screens.photos(); }); }, "small plain del")); })));
     open = { dirty: function () { return state.busy > 0; } };
   };
@@ -327,13 +346,16 @@
     fill(app, h("aside", { class: "side" }, h("a", { class: "brand", href: "index.html" }, "KEY ", h("b", {}, "CLUB")), jump, h("nav", { "aria-label": "Editor" }, menu.map(function (g) { return [g[0] && h("p", {}, g[0]), g[1].map(function (i) { return h("a", { href: "#" + i[0], "data-to": i[0] }, i[1]); })]; })), out()), main, tray);
   }
   function leave() { return ask("Leave without saving?", "Your changes on this screen are not saved yet.", [["Leave", true, "alt"]]); }
+  var last = Promise.resolve();
   async function route() {
     if (!me || !main) return; var to = location.hash.slice(1) || "home"; if (to === here && main.children.length) return;
     if (open && open.dirty()) { history.replaceState(null, "", "#" + here); var j = document.querySelector(".jump"); if (j) j.value = here.split("/")[0]; if (!await leave()) return; open = null; history.replaceState(null, "", "#" + to); }
     var p = to.split("/"), name = screens[p[0]] ? p[0] : "home", mine = ++turn; open = null; here = to;
     app.querySelectorAll("[data-to]").forEach(function (a) { if (a.dataset.to === name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }); document.querySelector(".jump").value = name;
-    put(h("p", { class: "loading" }, "Opening…"));
-    try { await screens[name](p[1]); if (mine === turn) { scrollTo(0, 0); var t = main.querySelector("h1"); if (t) t.focus({ preventScroll: true }); } } catch (e) { console.error(e); if (mine === turn) put(title("Something went wrong"), h("p", {}, say(e)), btn("Try again", function () { here = ""; route(); })); }
+    var before = last, done; last = new Promise(function (r) { done = r; }); put(h("p", { class: "loading" }, "Opening…"));
+    await Promise.race([before, new Promise(function (r) { setTimeout(r, 8000); })]);      // let a slow screen finish first, so it cannot draw over this one
+    if (mine !== turn) { done(); return; } open = null; put(h("p", { class: "loading" }, "Opening…"));
+    try { await screens[name](p[1]); if (mine === turn) { scrollTo(0, 0); var t = main.querySelector("h1"); if (t) t.focus({ preventScroll: true }); } } catch (e) { console.error(e); if (mine === turn) put(title("Something went wrong"), h("p", {}, say(e)), btn("Try again", function () { here = ""; route(); })); } finally { done(); }
   }
   addEventListener("hashchange", function () { var t = location.hash.match(/^#join=([0-9a-f]{64})$/); if (t) { joinToken = t[1]; start(); } else route(); });
   addEventListener("beforeunload", function (e) { if (open && open.dirty()) e.preventDefault(); });

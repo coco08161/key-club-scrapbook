@@ -18,6 +18,10 @@ Forgot your password? Ask an administrator to open **Team** and press **New pass
 
 Not ready yet? Turn off **Show on the website** to keep a draft.
 
+**Changing a photo that is already there:** in a spot for one photo (an officer, About, What We Do), press **Upload a different photo**. On the **Cover**, which holds three, press **✕** on one first and the upload button comes back. Press **Save** when you are done.
+
+**iPhone photos:** uploading from the iPhone itself is the easiest way. Some computers cannot open HEIC photos, and the editor tells you when that happens.
+
 ## Add to the calendar
 
 Press **Add to the calendar**. For meetings, use **Repeat**, such as every two weeks, and pick the last date. When you edit a repeating date you can change just that one or the later ones too.
